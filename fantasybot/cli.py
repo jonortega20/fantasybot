@@ -33,6 +33,17 @@ def _print_json(obj):
     print(json.dumps(obj, indent=2, ensure_ascii=False))
 
 
+def _non_negative_int(value):
+    """Argparse type for monetary limits that must not increase spending."""
+    try:
+        parsed = int(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be an integer") from exc
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be non-negative")
+    return parsed
+
+
 def cmd_login(args):
     if args.redirect:
         tokens = auth.finish_login(args.redirect)
@@ -288,14 +299,13 @@ def cmd_agent(args):
     team = fc.team(lid, tid)
     premium = agent_mod.league_allows_premium_formations(fc, lid)
     fixture_difficulty = agent_mod.captain_fixture_difficulty(fc) if premium else None
+    lineup_error = None
     try:
         best = lineup_opt.optimize(team, premium=premium, fixture_difficulty=fixture_difficulty)
     except ValueError as e:
-        # Incomplete squad (e.g. no goalkeeper): can't field a valid XI, so there's
-        # nothing safe to auto-apply. Surface it and skip acting, don't crash the run.
-        print(f"\n--- AUTONOMOUS ACTIONS [skipped] ---")
-        print(f"· Can't act: incomplete squad ({e}). Sign the missing position first.")
-        return
+        # An incomplete squad cannot field a valid XI, but offers can be exactly
+        # what repairs it. Skip only lineup application and keep financial planning.
+        best, lineup_error = None, str(e)
     current, cur_coach, cur_captain = agent_mod._current_lineup(fc, tid)
     result = execute_mod.act(fc, lid, tid, team, best, current,
                              dry_run=not args.execute,
@@ -305,7 +315,10 @@ def cmd_agent(args):
     verbo = "EXECUTED" if args.execute else "PLAN (use --execute to act)"
     print(f"\n--- AUTONOMOUS ACTIONS [{verbo}] ---")
     lu = result["lineup"]
-    if lu["changed"]:
+    if lu.get("skipped"):
+        print(f"· Lineup: skipped — incomplete squad ({lineup_error}). "
+              "Sign the missing position first.")
+    elif lu["changed"]:
         d, m, f = lu["formation"]
         print(f"· Lineup → {d}-{m}-{f}"
               + ("  ✓ applied" if lu.get("applied") else "  (would apply)"))
@@ -322,7 +335,10 @@ def cmd_agent(args):
               + ("  ✓" if offers.get("applied") else "  (would offer)"))
     if offers["skipped"]:
         print(f"· Offers already pending (not duplicated): {offers['skipped']}.")
-    if args.offers and not offers["placed"] and not offers["skipped"]:
+    if offers.get("failed"):
+        print("· Offers and new bids: skipped because pending commitments "
+              "could not be verified.")
+    elif args.offers and not offers["placed"] and not offers["skipped"]:
         print("· Offers: no safe candidate within the configured limits.")
     elif not args.offers:
         print("· Offers: disabled by --no-offers.")
@@ -330,7 +346,7 @@ def cmd_agent(args):
     for b in bd["placed"]:
         print(f"· Bid {b['amount']:,} for {b['nombre']} ({b['margin_pct']}%)"
               + ("  ✓" if bd.get("applied") else "  (would bid)"))
-    if not bd["placed"]:
+    if not bd["placed"] and not offers.get("failed"):
         print("· Bids: no profitable flip opportunity right now.")
     if bd["cancelled"]:
         print(f"· Bids cancelled (no longer profitable): {bd['cancelled']}")
@@ -745,9 +761,11 @@ def build_parser():
                     help=argparse.SUPPRESS)
     ag.add_argument("--no-offers", dest="offers", action="store_false",
                     help="disable direct offers to other managers")
-    ag.add_argument("--reserve", type=int, default=config.AUTO_MIN_RESERVE,
+    ag.add_argument("--reserve", type=_non_negative_int,
+                    default=config.AUTO_MIN_RESERVE,
                     help="cash that automated actions must leave untouched")
-    ag.add_argument("--max-operation", type=int, default=config.AUTO_MAX_OPERATION,
+    ag.add_argument("--max-operation", type=_non_negative_int,
+                    default=config.AUTO_MAX_OPERATION,
                     help="maximum amount for one automated bid or offer")
     ag.add_argument("--json", action="store_true",
                     help="JSON output of the report (for Hermes)")

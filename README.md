@@ -128,8 +128,9 @@ With `--execute`, the agent does ON ITS OWN (without asking): sets the best
 sends direct offers for available, probable starters that fill real squad gaps.
 Use `--no-offers` to disable direct offers for a run. Hard defaults keep
 **5,000,000** in reserve and cap each
-operation at **2,000,000**; override them with `--reserve` and `--max-operation`
-or the `FANTASYBOT_MIN_RESERVE` / `FANTASYBOT_MAX_OPERATION` environment variables.
+operation at **2,000,000** and require a **50%** starter probability; override
+them with `--reserve` and `--max-operation`, or the `FANTASYBOT_MIN_RESERVE`,
+`FANTASYBOT_MAX_OPERATION` and `FANTASYBOT_MIN_START_PROB` environment variables.
 **Buyout clauses are NOT automatic** (irreversible spend):
 they're left as a notice and a task for you to confirm. Without `--execute`, it
 just shows the plan.

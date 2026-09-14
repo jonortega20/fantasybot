@@ -13,6 +13,7 @@ touching anything.
 """
 
 from . import config, events, state
+from .api import FantasyError
 from .strategy import flip
 from .strategy.lineup import payload_ids
 
@@ -179,7 +180,7 @@ def sync_bids(client, league_id, team, dry_run=True, committed=0,
 
 def plan_offers(team, needs_report, reserve=config.AUTO_MIN_RESERVE,
                 max_operation=config.AUTO_MAX_OPERATION,
-                min_prob=config.AUTO_MIN_START_PROB):
+                min_prob=config.AUTO_MIN_START_PROB, committed=0):
     """Pick conservative direct offers that fill actual squad gaps.
 
     One offer is selected per missing slot, at the current market value (the
@@ -190,7 +191,6 @@ def plan_offers(team, needs_report, reserve=config.AUTO_MIN_RESERVE,
         return []
     money = team["teamMoney"]
     spendable = max(0, money - reserve)
-    committed = 0
     plan = []
     gaps = needs_report.get("gaps") or {}
     suggestions = needs_report.get("suggestions") or {}
@@ -224,24 +224,58 @@ def plan_offers(team, needs_report, reserve=config.AUTO_MIN_RESERVE,
     return plan
 
 
+def _pending_amount(action):
+    """Return money committed by a live bid/offer, or None if it is unknowable."""
+    if not action:
+        return 0
+    if not isinstance(action, dict):
+        return None
+    status = str(action.get("status") or "pending").lower()
+    if status in {"accepted", "cancelled", "canceled", "rejected", "expired"}:
+        return 0
+    for key in ("money", "offerMoney", "amount"):
+        if action.get(key) is not None:
+            try:
+                return max(0, int(action[key]))
+            except (TypeError, ValueError):
+                return None
+    return None
+
+
 def sync_offers(client, league_id, team, needs_report, dry_run=True,
                 reserve=config.AUTO_MIN_RESERVE,
                 max_operation=config.AUTO_MAX_OPERATION,
-                min_prob=config.AUTO_MIN_START_PROB):
+                min_prob=config.AUTO_MIN_START_PROB, enabled=True):
     """Send direct offers selected by :func:`plan_offers`.
 
     Listings that already carry our live ``offer`` are skipped. Offers are not
     automatically raised or cancelled; the other manager retains the final say.
     """
-    plan = plan_offers(team, needs_report, reserve, max_operation, min_prob)
     try:
         live = {str(el.get("id")): el for el in client.market(league_id)}
-    except Exception:
-        live = {}
+    except (FantasyError, OSError):
+        # Without the live state we cannot detect duplicates or know how much is
+        # already committed. Block every new financial action for this run.
+        return {"action": "offers", "placed": [], "skipped": [],
+                "applied": False, "committed": max(0, team["teamMoney"] - reserve),
+                "failed": True}
+
+    committed = 0
+    for entry in live.values():
+        amounts = [_pending_amount(entry.get(kind)) for kind in ("bid", "offer")]
+        if any(amount is None for amount in amounts):
+            return {"action": "offers", "placed": [], "skipped": [],
+                    "applied": False,
+                    "committed": max(0, team["teamMoney"] - reserve),
+                    "failed": True}
+        committed += max(amounts)
+
+    plan = (plan_offers(team, needs_report, reserve, max_operation, min_prob,
+                        committed=committed) if enabled else [])
     placed, skipped = [], []
     for offer in plan:
         entry = live.get(str(offer["market_id"]))
-        if entry and entry.get("offer"):
+        if entry and _pending_amount(entry.get("offer")):
             skipped.append(offer["nombre"])
             continue
         if not dry_run:
@@ -250,8 +284,9 @@ def sync_offers(client, league_id, team, needs_report, dry_run=True,
                         detail={"position": offer["pos"], "starter_prob": offer["prob"]})
         placed.append(offer)
     return {"action": "offers", "placed": placed, "skipped": skipped,
-            "applied": not dry_run,
-            "committed": sum(o["amount"] for o in placed)}
+            "applied": enabled and not dry_run,
+            "committed": committed + sum(o["amount"] for o in placed),
+            "failed": False}
 
 
 def act(client, league_id, team_id, team, best, current_ids, dry_run=True,
@@ -264,17 +299,19 @@ def act(client, league_id, team_id, team, best, current_ids, dry_run=True,
     `current_coach`/`current_captain` (premium) let apply_lineup detect a captain/coach
     change that leaves the XI unchanged; None (non-premium/default) keeps today's behaviour.
     """
-    offers = (sync_offers(client, league_id, team, needs_report, dry_run,
-                          reserve, max_operation, min_prob)
-              if include_offers else
-              {"action": "offers", "placed": [], "skipped": [],
-               "applied": False, "committed": 0})
+    # Always inspect live commitments, even when direct offers are disabled, so
+    # existing bids/offers cannot make newly planned bids break the reserve.
+    offers = sync_offers(client, league_id, team, needs_report, dry_run,
+                         reserve, max_operation, min_prob, enabled=include_offers)
     bids = sync_bids(client, league_id, team, dry_run,
                      committed=offers["committed"], reserve=reserve,
                      max_operation=max_operation)
     return {
-        "lineup": apply_lineup(client, team_id, best, current_ids, dry_run,
-                               current_coach=current_coach, current_captain=current_captain),
+        "lineup": (apply_lineup(client, team_id, best, current_ids, dry_run,
+                                 current_coach=current_coach,
+                                 current_captain=current_captain)
+                    if best is not None else
+                    {"action": "lineup", "changed": False, "skipped": True}),
         "offers": offers,
         "bids": bids,
         "guardrails": {"reserve": reserve, "max_operation": max_operation,
