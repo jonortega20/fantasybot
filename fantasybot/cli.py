@@ -15,7 +15,7 @@ import sys
 import time
 from datetime import date, datetime, timezone
 
-from . import auth
+from . import auth, config
 from .api import FantasyClient, FantasyError
 from .sources import lineups as ff_lineups
 from .sources.market_trends import market_trends
@@ -299,7 +299,9 @@ def cmd_agent(args):
     current, cur_coach, cur_captain = agent_mod._current_lineup(fc, tid)
     result = execute_mod.act(fc, lid, tid, team, best, current,
                              dry_run=not args.execute,
-                             current_coach=cur_coach, current_captain=cur_captain)
+                             current_coach=cur_coach, current_captain=cur_captain,
+                             needs_report=rep.get("needs"), include_offers=args.offers,
+                             reserve=args.reserve, max_operation=args.max_operation)
     verbo = "EXECUTED" if args.execute else "PLAN (use --execute to act)"
     print(f"\n--- AUTONOMOUS ACTIONS [{verbo}] ---")
     lu = result["lineup"]
@@ -309,6 +311,21 @@ def cmd_agent(args):
               + ("  ✓ applied" if lu.get("applied") else "  (would apply)"))
     else:
         print("· Lineup: already optimal, nothing to do.")
+    guard = result["guardrails"]
+    print(f"· Guardrails: reserve {guard['reserve']:,}; "
+          f"max per operation {guard['max_operation']:,}; "
+          f"minimum starter probability {guard['min_start_prob']}%.")
+    offers = result["offers"]
+    for o in offers["placed"]:
+        print(f"· Offer {o['amount']:,} for {o['nombre']} "
+              f"({o['pos']}, starter {o['prob']}%)"
+              + ("  ✓" if offers.get("applied") else "  (would offer)"))
+    if offers["skipped"]:
+        print(f"· Offers already pending (not duplicated): {offers['skipped']}.")
+    if args.offers and not offers["placed"] and not offers["skipped"]:
+        print("· Offers: no safe candidate within the configured limits.")
+    elif not args.offers:
+        print("· Offers: disabled by --no-offers.")
     bd = result["bids"]
     for b in bd["placed"]:
         print(f"· Bid {b['amount']:,} for {b['nombre']} ({b['margin_pct']}%)"
@@ -331,9 +348,34 @@ def cmd_sell(args):
 def cmd_bid(args):
     fc = FantasyClient()
     lid, _ = fc.default_ids()
-    resp = fc.make_bid(lid, args.market_id, args.amount)
-    events.emit("bid", f"Bid {args.amount:,} on {args.market_id}")
+    entry = next((el for el in fc.market(lid)
+                  if str(el.get("id")) == str(args.market_id)), None)
+    if entry is None:
+        raise FantasyError(f"Market listing {args.market_id} was not found.")
+
+    if entry.get("discr") == "marketPlayerTeam":
+        player_team_id = (entry.get("playerTeam") or {}).get("playerTeamId")
+        if not player_team_id:
+            raise FantasyError(
+                f"Market listing {args.market_id} has no playerTeamId; cannot offer.")
+        resp = fc.make_direct_offer(lid, player_team_id, args.amount)
+        events.emit("offer", f"Offer {args.amount:,} on {args.market_id}")
+        print(f"[OK] Direct offer of {args.amount:,} sent for "
+              f"{entry['playerMaster'].get('nickname', args.market_id)}.")
+    else:
+        if getattr(args, "offer_only", False):
+            raise FantasyError(
+                f"Market listing {args.market_id} belongs to the league market; use `bid`.")
+        resp = fc.make_bid(lid, args.market_id, args.amount)
+        events.emit("bid", f"Bid {args.amount:,} on {args.market_id}")
     _print_json(resp)
+
+
+def cmd_offer(args):
+    # Keep a distinct command for clarity, while `bid` also auto-routes manager
+    # listings so existing scripts no longer hit the league-bid endpoint and 404.
+    args.offer_only = True
+    cmd_bid(args)
 
 
 def cmd_cancel_bid(args):
@@ -364,6 +406,16 @@ def cmd_bid_plan(args):
         print("Bid plan cleared.")
         return
     if args.market_id and args.max is not None:
+        fc = FantasyClient()
+        lid, _ = fc.default_ids()
+        entry = next((el for el in fc.market(lid)
+                      if str(el.get("id")) == str(args.market_id)), None)
+        if entry is None:
+            raise FantasyError(f"Market listing {args.market_id} was not found.")
+        if entry.get("discr") == "marketPlayerTeam":
+            raise FantasyError(
+                "Direct offers need the owner's acceptance and cannot be sniped; "
+                "use `offer <marketId> <amount>` instead.")
         state.add_bid_target(args.market_id, args.max)
         events.emit("bid-plan", f"Last-minute bid scheduled: {args.market_id}",
                     detail={"max": f"{args.max:,}"}, status="plan")
@@ -685,6 +737,18 @@ def build_parser():
                     help="days until the matchday (for urgency)")
     ag.add_argument("--execute", action="store_true",
                     help="actually ACT (line up and bid); without it, only plans")
+    # Direct offers are part of normal execution now that the execution layer has
+    # hard reserve/per-operation/probability limits. Keep --offers as a hidden
+    # backwards-compatible no-op and expose --no-offers as the explicit opt-out.
+    ag.set_defaults(offers=True)
+    ag.add_argument("--offers", dest="offers", action="store_true",
+                    help=argparse.SUPPRESS)
+    ag.add_argument("--no-offers", dest="offers", action="store_false",
+                    help="disable direct offers to other managers")
+    ag.add_argument("--reserve", type=int, default=config.AUTO_MIN_RESERVE,
+                    help="cash that automated actions must leave untouched")
+    ag.add_argument("--max-operation", type=int, default=config.AUTO_MAX_OPERATION,
+                    help="maximum amount for one automated bid or offer")
     ag.add_argument("--json", action="store_true",
                     help="JSON output of the report (for Hermes)")
     ag.set_defaults(func=cmd_agent)
@@ -731,6 +795,11 @@ def build_parser():
     bd.add_argument("market_id")
     bd.add_argument("amount", type=int)
     bd.set_defaults(func=cmd_bid)
+
+    of = sub.add_parser("offer", help="offer for another manager's player (marketId amount)")
+    of.add_argument("market_id")
+    of.add_argument("amount", type=int)
+    of.set_defaults(func=cmd_offer)
 
     cb = sub.add_parser("cancel-bid", help="cancel a bid (marketId bidId)")
     cb.add_argument("market_id")

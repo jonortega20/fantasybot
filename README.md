@@ -52,6 +52,7 @@ python -m fantasybot scout <player>      # multi-season scouting report (points,
 python -m fantasybot scout --team        # full squad scouting audit
 python -m fantasybot sell <playerId> <price>     # list a player for sale
 python -m fantasybot bid <marketId> <amount>     # bid on a market player
+python -m fantasybot offer <marketId> <amount>   # offer for another manager's player
 python -m fantasybot cancel-bid <marketId> <bidId>
 python -m fantasybot clause <playerId> <amount>  # pay a buyout clause
 python -m fantasybot bid-plan <marketId> <max>   # schedule a last-minute bid
@@ -113,7 +114,8 @@ preferences), `MEMORY.md` (its working memory) and `skills/fantasy-manager/SKILL
 
 ```bash
 python -m fantasybot agent [--days N]  # review + PLAN of actions (touches nothing)
-python -m fantasybot agent --execute   # ACTS: sets the lineup and bids for real
+python -m fantasybot agent --execute   # lineup + safe bids/offers within hard limits
+python -m fantasybot agent --execute --no-offers  # disable offers to other managers
 python -m fantasybot tasks             # the week's pending tasks
 python -m fantasybot tasks --done 3    # mark task #3 as done
 python -m fantasybot due               # fire due reminders (for the cron)
@@ -122,8 +124,13 @@ python -m fantasybot due               # fire due reminders (for the cron)
 ### Autonomy
 
 With `--execute`, the agent does ON ITS OWN (without asking): sets the best
-**lineup** and places/cancels **bids** on the market for profitable flips (it may
-use the whole balance). **Buyout clauses are NOT automatic** (irreversible spend):
+**lineup**, places/cancels **bids** on the system market for profitable flips, and
+sends direct offers for available, probable starters that fill real squad gaps.
+Use `--no-offers` to disable direct offers for a run. Hard defaults keep
+**5,000,000** in reserve and cap each
+operation at **2,000,000**; override them with `--reserve` and `--max-operation`
+or the `FANTASYBOT_MIN_RESERVE` / `FANTASYBOT_MAX_OPERATION` environment variables.
+**Buyout clauses are NOT automatic** (irreversible spend):
 they're left as a notice and a task for you to confirm. Without `--execute`, it
 just shows the plan.
 

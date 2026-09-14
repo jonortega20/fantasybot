@@ -40,3 +40,10 @@ PKCE_PATH = os.path.join(ROOT, ".pkce.json")
 
 # Margin for refreshing the token before it expires (seconds).
 TOKEN_EXPIRY_MARGIN = 120
+
+# --- Deterministic-agent spending guardrails ---
+# These are hard limits in the execution layer (not merely LLM instructions).
+# They can be overridden per installation without editing the source.
+AUTO_MIN_RESERVE = int(os.environ.get("FANTASYBOT_MIN_RESERVE", "5000000"))
+AUTO_MAX_OPERATION = int(os.environ.get("FANTASYBOT_MAX_OPERATION", "2000000"))
+AUTO_MIN_START_PROB = int(os.environ.get("FANTASYBOT_MIN_START_PROB", "50"))

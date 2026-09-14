@@ -3,14 +3,16 @@
 Autonomy authorized by the user:
   - Lineup: applies the best lineup (reversible, no spending).
   - Bid/cancel in market: places bids on profitable flips and pulls those that no
-    longer apply (reversible until market close). May use the whole balance.
+    longer apply (reversible until market close), within hard spending limits.
+  - Direct offers: enabled by default for safe candidates that fill actual squad
+    gaps; the CLI can explicitly disable them with ``--no-offers``.
   - Buyouts: NOT automatic (irreversible spending) → left as an alert/task.
 
 Everything runs through `dry_run`: if True, it only returns the PLAN without
 touching anything.
 """
 
-from . import events, state
+from . import config, events, state
 from .strategy import flip
 from .strategy.lineup import payload_ids
 
@@ -100,7 +102,8 @@ def _system_flips(client, league_id):
             if o["via"] == "SISTEMA" and o["margin_pct"] > 0]
 
 
-def plan_bids(client, league_id, team, ops=None):
+def plan_bids(client, league_id, team, ops=None, committed=0,
+              reserve=0, max_operation=None):
     """What to bid on: profitable SYSTEM flips that fit the balance, by margin.
 
     SYSTEM only (auction). Buyouts are outside the scope of autonomy.
@@ -119,22 +122,27 @@ def plan_bids(client, league_id, team, ops=None):
                 already.add(str(el.get("id")))
     except Exception:
         pass          # without the market, the local file is still better than nothing
-    plan, committed = [], 0
+    plan = []
     for o in ops:
         if str(o["market_id"]) in already:
             continue  # money is already on that player
-        if committed + o["buy_price"] > money:
-            continue  # doesn't fit in the balance
+        if max_operation is not None and o["buy_price"] > max_operation:
+            continue  # a single speculative flip must respect the hard cap
+        if committed + o["buy_price"] > max(0, money - reserve):
+            continue  # keep the configured cash cushion untouched
         plan.append({"market_id": o["market_id"], "nombre": o["nombre"],
                      "amount": o["buy_price"], "margin_pct": o["margin_pct"]})
         committed += o["buy_price"]
     return plan
 
 
-def sync_bids(client, league_id, team, dry_run=True):
+def sync_bids(client, league_id, team, dry_run=True, committed=0,
+              reserve=config.AUTO_MIN_RESERVE,
+              max_operation=config.AUTO_MAX_OPERATION):
     """Places new bids from the plan and cancels those that no longer apply."""
     ops = _system_flips(client, league_id)   # a single pass, reused below
-    plan = plan_bids(client, league_id, team, ops)
+    plan = plan_bids(client, league_id, team, ops, committed=committed,
+                     reserve=reserve, max_operation=max_operation)
     bids = state.load_bids()
     valid_ids = {o["market_id"] for o in ops}
 
@@ -165,18 +173,110 @@ def sync_bids(client, league_id, team, dry_run=True):
     if not dry_run:
         state.save_bids(bids)
     return {"action": "bids", "placed": placed, "cancelled": cancelled,
-            "applied": not dry_run}
+            "applied": not dry_run,
+            "committed": sum(b["amount"] for b in placed)}
+
+
+def plan_offers(team, needs_report, reserve=config.AUTO_MIN_RESERVE,
+                max_operation=config.AUTO_MAX_OPERATION,
+                min_prob=config.AUTO_MIN_START_PROB):
+    """Pick conservative direct offers that fill actual squad gaps.
+
+    One offer is selected per missing slot, at the current market value (the
+    minimum LaLiga accepts). Unknown/low starting probability, unavailable
+    players, league-market auctions and amounts above the hard limits are skipped.
+    """
+    if not needs_report:
+        return []
+    money = team["teamMoney"]
+    spendable = max(0, money - reserve)
+    committed = 0
+    plan = []
+    gaps = needs_report.get("gaps") or {}
+    suggestions = needs_report.get("suggestions") or {}
+    for pos, missing in gaps.items():
+        selected = 0
+        for c in suggestions.get(pos, []):
+            if selected >= missing:
+                break
+            prob = c.get("prob")
+            if (c.get("via") != "PUJA" or not c.get("player_team_id")
+                    or not c.get("disponible") or prob is None or prob < min_prob):
+                continue
+            amount = max(c.get("price") or 0, c.get("valor") or 0)
+            if not amount or amount > max_operation:
+                continue
+            if amount > (c.get("max_bid") or amount):
+                continue
+            if committed + amount > spendable:
+                continue
+            plan.append({
+                "market_id": c["market_id"],
+                "player_team_id": c["player_team_id"],
+                "player_id": c.get("player_id"),
+                "nombre": c["nombre"],
+                "pos": pos,
+                "amount": amount,
+                "prob": prob,
+            })
+            committed += amount
+            selected += 1
+    return plan
+
+
+def sync_offers(client, league_id, team, needs_report, dry_run=True,
+                reserve=config.AUTO_MIN_RESERVE,
+                max_operation=config.AUTO_MAX_OPERATION,
+                min_prob=config.AUTO_MIN_START_PROB):
+    """Send direct offers selected by :func:`plan_offers`.
+
+    Listings that already carry our live ``offer`` are skipped. Offers are not
+    automatically raised or cancelled; the other manager retains the final say.
+    """
+    plan = plan_offers(team, needs_report, reserve, max_operation, min_prob)
+    try:
+        live = {str(el.get("id")): el for el in client.market(league_id)}
+    except Exception:
+        live = {}
+    placed, skipped = [], []
+    for offer in plan:
+        entry = live.get(str(offer["market_id"]))
+        if entry and entry.get("offer"):
+            skipped.append(offer["nombre"])
+            continue
+        if not dry_run:
+            client.make_direct_offer(league_id, offer["player_team_id"], offer["amount"])
+            events.emit("offer", f"Offer {offer['amount']:,} for {offer['nombre']}",
+                        detail={"position": offer["pos"], "starter_prob": offer["prob"]})
+        placed.append(offer)
+    return {"action": "offers", "placed": placed, "skipped": skipped,
+            "applied": not dry_run,
+            "committed": sum(o["amount"] for o in placed)}
 
 
 def act(client, league_id, team_id, team, best, current_ids, dry_run=True,
-        current_coach=None, current_captain=None):
-    """Executes (or plans) the autonomous actions: set lineup + bid.
+        current_coach=None, current_captain=None, needs_report=None,
+        include_offers=False, reserve=config.AUTO_MIN_RESERVE,
+        max_operation=config.AUTO_MAX_OPERATION,
+        min_prob=config.AUTO_MIN_START_PROB):
+    """Execute (or plan) the autonomous lineup, offer and bid actions.
 
     `current_coach`/`current_captain` (premium) let apply_lineup detect a captain/coach
     change that leaves the XI unchanged; None (non-premium/default) keeps today's behaviour.
     """
+    offers = (sync_offers(client, league_id, team, needs_report, dry_run,
+                          reserve, max_operation, min_prob)
+              if include_offers else
+              {"action": "offers", "placed": [], "skipped": [],
+               "applied": False, "committed": 0})
+    bids = sync_bids(client, league_id, team, dry_run,
+                     committed=offers["committed"], reserve=reserve,
+                     max_operation=max_operation)
     return {
         "lineup": apply_lineup(client, team_id, best, current_ids, dry_run,
                                current_coach=current_coach, current_captain=current_captain),
-        "bids": sync_bids(client, league_id, team, dry_run),
+        "offers": offers,
+        "bids": bids,
+        "guardrails": {"reserve": reserve, "max_operation": max_operation,
+                       "min_start_prob": min_prob},
     }

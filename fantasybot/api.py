@@ -147,6 +147,16 @@ class FantasyClient:
         return self.post(self._cmp(
             f"/league/{league_id}/market/{market_id}/bid?x-lang=es"), {"money": money})
 
+    def make_direct_offer(self, league_id, player_team_id, money):
+        """Offer money for a player owned by another manager.
+
+        Unlike a league-market bid, this endpoint is keyed by the owner's
+        ``playerTeamId`` (the roster slot), not by the market listing id.
+        """
+        return self.post(self._cmp(
+            f"/league/{league_id}/market/direct-offer?x-lang=es"),
+            {"playerId": player_team_id, "money": money})
+
     def modify_bid(self, league_id, market_id, bid_id, money):
         return self.put(self._cmp(
             f"/league/{league_id}/market/{market_id}/bid/{bid_id}?x-lang=es"),
@@ -168,6 +178,10 @@ class FantasyClient:
     def decline_offer(self, league_id, market_id, offer_id):
         return self.post(self._cmp(
             f"/league/{league_id}/market/{market_id}/offer/{offer_id}/reject?x-lang=es"))
+
+    def cancel_offer(self, league_id, market_id, offer_id):
+        return self.delete(self._cmp(
+            f"/league/{league_id}/market/{market_id}/offer/{offer_id}/cancel?x-lang=es"))
 
     # --- writes: buyout clauses ---
     def pay_buyout_clause(self, league_id, player_id, amount):
