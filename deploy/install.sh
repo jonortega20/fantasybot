@@ -6,20 +6,24 @@
 # gateway). Idempotent where possible.
 #
 # Optional parameters (with default values):
-#   LLM_PROVIDER (openai-codex), MODEL (provider-specific), BIN_DIR,
-#   REVIEW_CRON ("0 7 * * *"),
+#   LLM_PROVIDER (anthropic if ANTHROPIC_API_KEY is set, else openai-codex),
+#   MODEL (provider-specific), BIN_DIR, REVIEW_CRON ("0 7 * * *"),
 #   BID_CRON ("15 20 * * *"), ENABLE_LINGER (1)
 #
 # LLM_PROVIDER values:
-#   openai-codex  interactive ChatGPT/Codex OAuth device login (default)
 #   anthropic     Anthropic API key; requires ANTHROPIC_API_KEY
+#   openai-codex  interactive ChatGPT/Codex OAuth device login
 #   interactive   choose any provider with `hermes model`
 #   preconfigured keep the existing Hermes provider/model configuration
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 HERMES_HOME="${HERMES_HOME:-$HOME/.hermes}"
-LLM_PROVIDER="${LLM_PROVIDER:-openai-codex}"
+# An exported Anthropic key keeps the original `export ANTHROPIC_API_KEY; install.sh`
+# recipe working; without one, default to the keyless Codex OAuth login.
+if [ -z "${LLM_PROVIDER:-}" ]; then
+  if [ -n "${ANTHROPIC_API_KEY:-}" ]; then LLM_PROVIDER=anthropic; else LLM_PROVIDER=openai-codex; fi
+fi
 MODEL="${MODEL:-}"
 REVIEW_CRON="${REVIEW_CRON:-0 7 * * *}"
 BID_CRON="${BID_CRON:-15 20 * * *}"
@@ -92,7 +96,7 @@ case "$LLM_PROVIDER" in
     grep -q '^ANTHROPIC_API_KEY=' "$HERMES_HOME/.env" 2>/dev/null \
       || printf 'ANTHROPIC_API_KEY=%s\n' "$ANTHROPIC_API_KEY" >> "$HERMES_HOME/.env"
     "$HERMES_BIN" config set model.provider anthropic >/dev/null
-    "$HERMES_BIN" config set model.default "${MODEL:-claude-sonnet-4-6}" >/dev/null
+    "$HERMES_BIN" config set model.default "${MODEL:-anthropic/claude-sonnet-5}" >/dev/null
     "$HERMES_BIN" config set model.base_url https://api.anthropic.com >/dev/null
     ;;
   interactive)
@@ -133,7 +137,8 @@ if [ "$ENABLE_LINGER" = "1" ] && [ "$OS" = "Linux" ] \
   if [ "$LINGER_STATE" != "yes" ]; then
     if command -v sudo >/dev/null 2>&1; then
       echo "   Enabling systemd linger so Hermes keeps running after logout..."
-      sudo loginctl enable-linger "$CURRENT_USER"
+      sudo loginctl enable-linger "$CURRENT_USER" \
+        || echo "   Warning: could not enable linger; run 'loginctl enable-linger $CURRENT_USER' as root." >&2
     else
       echo "   Warning: run 'loginctl enable-linger $CURRENT_USER' as root" >&2
       echo "   so the gateway keeps running after logout." >&2

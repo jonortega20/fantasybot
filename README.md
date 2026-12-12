@@ -89,8 +89,8 @@ programmatic consumption (that's how the autonomous agent reads them).
 To have it run on its own on a VPS or Raspberry Pi —reviewing, deciding, acting
 and scheduling its own reminders— fantasybot is deployed on top of
 [Hermes Agent](https://hermes-agent.nousresearch.com): an agent runtime that
-provides the **brain** (an LLM — OpenAI Codex by default, with Claude and other
-providers also supported — plus persistent memory, native cron and code execution),
+provides the **brain** (an LLM — Claude with an Anthropic key, otherwise OpenAI
+Codex, or any other Hermes provider — plus persistent memory, native cron and code execution),
 while `fantasybot` is its **toolbox**, called via the CLI.
 
 What Hermes adds on top of the deterministic agent:

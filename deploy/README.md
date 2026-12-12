@@ -51,11 +51,13 @@ Choose any provider supported by Hermes interactively:
 LLM_PROVIDER=interactive bash deploy/install.sh
 ```
 
-The previous direct Anthropic setup remains available:
+Without `LLM_PROVIDER`, an exported Anthropic key selects Claude directly
+(model `anthropic/claude-sonnet-5`, override with `MODEL`); with no key, the
+installer falls back to the Codex login above:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
-LLM_PROVIDER=anthropic bash deploy/install.sh
+bash deploy/install.sh
 ```
 
 Adjust the schedules with the `REVIEW_CRON` / `BID_CRON` variables (cron format, in UTC).
