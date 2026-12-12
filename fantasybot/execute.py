@@ -4,8 +4,9 @@ Autonomy authorized by the user:
   - Lineup: applies the best lineup (reversible, no spending).
   - Bid/cancel in market: places bids on profitable flips and pulls those that no
     longer apply (reversible until market close), within hard spending limits.
-  - Direct offers: enabled by default for safe candidates that fill actual squad
-    gaps; the CLI can explicitly disable them with ``--no-offers``.
+  - Direct offers: OFF unless asked for (``agent --execute --offers``), because they
+    reach other managers of the league; then only for safe candidates that fill
+    actual squad gaps.
   - Buyouts: NOT automatic (irreversible spending) → left as an alert/task.
 
 Everything runs through `dry_run`: if True, it only returns the PLAN without
@@ -204,7 +205,7 @@ def plan_offers(team, needs_report, reserve=config.AUTO_MIN_RESERVE,
                     or not c.get("disponible") or prob is None or prob < min_prob):
                 continue
             amount = max(c.get("price") or 0, c.get("valor") or 0)
-            if not amount or amount > max_operation:
+            if not amount or (max_operation is not None and amount > max_operation):
                 continue
             if amount > (c.get("max_bid") or amount):
                 continue

@@ -325,9 +325,10 @@ def cmd_agent(args):
     else:
         print("· Lineup: already optimal, nothing to do.")
     guard = result["guardrails"]
+    cap = guard["max_operation"]
     print(f"· Guardrails: reserve {guard['reserve']:,}; "
-          f"max per operation {guard['max_operation']:,}; "
-          f"minimum starter probability {guard['min_start_prob']}%.")
+          f"max per operation {'none' if cap is None else f'{cap:,}'}; "
+          f"minimum starter probability for offers {guard['min_start_prob']}%.")
     offers = result["offers"]
     for o in offers["placed"]:
         print(f"· Offer {o['amount']:,} for {o['nombre']} "
@@ -341,7 +342,7 @@ def cmd_agent(args):
     elif args.offers and not offers["placed"] and not offers["skipped"]:
         print("· Offers: no safe candidate within the configured limits.")
     elif not args.offers:
-        print("· Offers: disabled by --no-offers.")
+        print("· Offers: off (add --offers to send direct offers to other managers).")
     bd = result["bids"]
     for b in bd["placed"]:
         print(f"· Bid {b['amount']:,} for {b['nombre']} ({b['margin_pct']}%)"
@@ -753,20 +754,16 @@ def build_parser():
                     help="days until the matchday (for urgency)")
     ag.add_argument("--execute", action="store_true",
                     help="actually ACT (line up and bid); without it, only plans")
-    # Direct offers are part of normal execution now that the execution layer has
-    # hard reserve/per-operation/probability limits. Keep --offers as a hidden
-    # backwards-compatible no-op and expose --no-offers as the explicit opt-out.
-    ag.set_defaults(offers=True)
-    ag.add_argument("--offers", dest="offers", action="store_true",
-                    help=argparse.SUPPRESS)
-    ag.add_argument("--no-offers", dest="offers", action="store_false",
-                    help="disable direct offers to other managers")
+    # Offers are opt-in: they land on other (human) managers of the league, so the
+    # owner of the bot decides to turn them on, as with any other new spending.
+    ag.add_argument("--offers", action="store_true",
+                    help="also send direct offers to other managers to fill squad gaps")
     ag.add_argument("--reserve", type=_non_negative_int,
                     default=config.AUTO_MIN_RESERVE,
-                    help="cash that automated actions must leave untouched")
+                    help="cash that automated bids/offers must leave untouched (default 0)")
     ag.add_argument("--max-operation", type=_non_negative_int,
                     default=config.AUTO_MAX_OPERATION,
-                    help="maximum amount for one automated bid or offer")
+                    help="maximum amount for one automated bid or offer (default: no cap)")
     ag.add_argument("--json", action="store_true",
                     help="JSON output of the report (for Hermes)")
     ag.set_defaults(func=cmd_agent)

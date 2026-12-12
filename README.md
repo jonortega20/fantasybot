@@ -114,8 +114,8 @@ preferences), `MEMORY.md` (its working memory) and `skills/fantasy-manager/SKILL
 
 ```bash
 python -m fantasybot agent [--days N]  # review + PLAN of actions (touches nothing)
-python -m fantasybot agent --execute   # lineup + safe bids/offers within hard limits
-python -m fantasybot agent --execute --no-offers  # disable offers to other managers
+python -m fantasybot agent --execute   # ACTS: sets the lineup and bids for real
+python -m fantasybot agent --execute --offers  # also offers for other managers' players
 python -m fantasybot tasks             # the week's pending tasks
 python -m fantasybot tasks --done 3    # mark task #3 as done
 python -m fantasybot due               # fire due reminders (for the cron)
@@ -124,13 +124,14 @@ python -m fantasybot due               # fire due reminders (for the cron)
 ### Autonomy
 
 With `--execute`, the agent does ON ITS OWN (without asking): sets the best
-**lineup**, places/cancels **bids** on the system market for profitable flips, and
-sends direct offers for available, probable starters that fill real squad gaps.
-Use `--no-offers` to disable direct offers for a run. Hard defaults keep
-**5,000,000** in reserve and cap each
-operation at **2,000,000** and require a **50%** starter probability; override
-them with `--reserve` and `--max-operation`, or the `FANTASYBOT_MIN_RESERVE`,
-`FANTASYBOT_MAX_OPERATION` and `FANTASYBOT_MIN_START_PROB` environment variables.
+**lineup** and places/cancels **bids** on the system market for profitable flips
+(it may use the whole balance, minus what pending bids/offers already commit).
+With `--offers` it also sends **direct offers** to other managers for available
+starters (**50%**+ starter probability) that fill real squad gaps; they are off by
+default because they reach other people in your league. Optional limits for both:
+`--reserve` (cash left untouched, default 0) and `--max-operation` (cap per bid or
+offer, default none), or the `FANTASYBOT_MIN_RESERVE`, `FANTASYBOT_MAX_OPERATION`
+and `FANTASYBOT_MIN_START_PROB` environment variables.
 **Buyout clauses are NOT automatic** (irreversible spend):
 they're left as a notice and a task for you to confirm. Without `--execute`, it
 just shows the plan.

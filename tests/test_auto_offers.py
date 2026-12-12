@@ -40,7 +40,8 @@ class AutoOfferPlanTests(unittest.TestCase):
                 _candidate("Expensive", "m3", "pt3", "DEF", 2_500_000),
             ]},
         }
-        self.assertEqual(execute.plan_offers({"teamMoney": 20_000_000}, report), [])
+        self.assertEqual(execute.plan_offers({"teamMoney": 20_000_000}, report,
+                                             max_operation=2_000_000), [])
 
     def test_reserve_caps_total_spending(self):
         report = {
@@ -79,7 +80,8 @@ class AutoOfferPlanTests(unittest.TestCase):
         client.market.side_effect = FantasyError("market unavailable")
 
         result = execute.sync_offers(
-            client, "L", {"teamMoney": 10_000_000}, report, dry_run=False)
+            client, "L", {"teamMoney": 10_000_000}, report, dry_run=False,
+            reserve=5_000_000)
 
         client.make_direct_offer.assert_not_called()
         self.assertTrue(result["failed"])
@@ -92,7 +94,8 @@ class AutoOfferPlanTests(unittest.TestCase):
         ]
 
         result = execute.sync_offers(
-            client, "L", {"teamMoney": 10_000_000}, None, dry_run=False)
+            client, "L", {"teamMoney": 10_000_000}, None, dry_run=False,
+            reserve=5_000_000)
 
         client.make_direct_offer.assert_not_called()
         self.assertTrue(result["failed"])
@@ -112,7 +115,8 @@ class AutoOfferPlanTests(unittest.TestCase):
         ]
 
         result = execute.sync_offers(
-            client, "L", {"teamMoney": 7_000_000}, report, dry_run=False)
+            client, "L", {"teamMoney": 7_000_000}, report, dry_run=False,
+            reserve=5_000_000)
 
         client.make_direct_offer.assert_not_called()
         self.assertEqual(result["committed"], 1_500_000)
@@ -128,20 +132,39 @@ class AutoOfferPlanTests(unittest.TestCase):
              mock.patch.object(execute.state, "load_bids", return_value={}):
             result = execute.act(
                 client, "L", "T", {"teamMoney": 7_000_000}, None, set(),
-                include_offers=False)
+                include_offers=False, reserve=5_000_000)
 
         self.assertEqual(result["bids"]["placed"], [])
         self.assertEqual(result["offers"]["committed"], 1_500_000)
 
 
-class AutoOfferCliDefaultsTests(unittest.TestCase):
-    def test_agent_enables_offers_by_default(self):
-        args = cli.build_parser().parse_args(["agent", "--execute"])
-        self.assertTrue(args.offers)
+class DefaultBidBehaviourTests(unittest.TestCase):
+    def test_default_limits_still_bid_a_typical_flip_with_the_whole_balance(self):
+        # Real flips cost ~10M. With no explicit --reserve/--max-operation the agent
+        # must bid exactly as before the guardrails existed.
+        client = mock.Mock()
+        client.market.return_value = []
+        operation = {"market_id": "m2", "nombre": "Flip", "buy_price": 10_000_000,
+                     "margin_pct": 12, "via": "SISTEMA"}
+        with mock.patch.object(execute, "_system_flips", return_value=[operation]), \
+             mock.patch.object(execute.state, "load_bids", return_value={}):
+            result = execute.act(
+                client, "L", "T", {"teamMoney": 10_500_000}, None, set())
 
-    def test_agent_can_disable_offers_explicitly(self):
-        args = cli.build_parser().parse_args(["agent", "--execute", "--no-offers"])
+        self.assertEqual([b["nombre"] for b in result["bids"]["placed"]], ["Flip"])
+        self.assertEqual(result["offers"]["placed"], [])
+
+
+class AutoOfferCliDefaultsTests(unittest.TestCase):
+    def test_agent_keeps_offers_off_by_default(self):
+        args = cli.build_parser().parse_args(["agent", "--execute"])
         self.assertFalse(args.offers)
+        self.assertEqual(args.reserve, 0)
+        self.assertIsNone(args.max_operation)
+
+    def test_agent_enables_offers_explicitly(self):
+        args = cli.build_parser().parse_args(["agent", "--execute", "--offers"])
+        self.assertTrue(args.offers)
 
     def test_agent_rejects_negative_monetary_guardrails(self):
         parser = cli.build_parser()
