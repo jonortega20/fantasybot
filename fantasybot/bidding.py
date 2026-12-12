@@ -67,6 +67,10 @@ def last_minute_bid(league_id, market_id, max_bid, value=None, final=DEFAULT_FIN
     if not el:
         log(f"[bid] marketId {market_id} is not in the market (already closed?).")
         return None
+    if el.get("discr") == "marketPlayerTeam":
+        log(f"[bid] {el['playerMaster'].get('nickname', market_id)} belongs to another "
+            "manager; direct offers need time for acceptance. Use `offer` instead.")
+        return None
     close_iso = el.get("expirationDate")
     nombre = el["playerMaster"].get("nickname", market_id)
     if not close_iso:

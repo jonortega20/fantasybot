@@ -88,6 +88,7 @@ def candidates(client, league_id, position, prob_index=None, money=None, owned=N
             "nombre": pm.get("nickname") or pm.get("name"),
             "market_id": el["id"],
             "player_id": pm.get("id"),
+            "player_team_id": (el.get("playerTeam") or {}).get("playerTeamId"),
             "via": via,
             "price": price,
             "prob": prob,
