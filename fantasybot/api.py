@@ -142,6 +142,13 @@ class FantasyClient:
         """Fetches master list of all players in the competition with past season points and valuations."""
         return self.get(self._cmp("/players?x-lang=es"))
 
+
+    def standing(self, league_id):
+        """Official league table: [{position, previousPosition, points,
+        team: {...}}, ...], best first. Cleaner than deriving the table
+        from league_teams, whose teamPoints can lag."""
+        return self.get(self._cmp(f"/leagues/{league_id}/standing?x-lang=es"))
+
     # --- writes: market ---
     def make_bid(self, league_id, market_id, money):
         return self.post(self._cmp(
