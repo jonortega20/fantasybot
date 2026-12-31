@@ -25,13 +25,15 @@ MIN_VALUE = 1_000_000
 UNAVAILABLE_STATUS = {"injured", "suspended", "out_of_league"}
 
 # Shield timing. A rival would clause your player to field (and deny) him right before the
-# gameweek — but clauses are LOCKED in the final 24h before it, so the real theft window is
-# 72h..24h before kickoff. The blindaje lasts 48h, so applying it once the gameweek is
-# within 72h (48h shield + 24h lockout) covers that whole window down to the lockout. A
-# shield applied earlier just lapses before it protects anything.
-SHIELD_DURATION_HOURS = 48   # a blindaje lasts 48h
+# gameweek — but clauses are LOCKED in the final 24h before it, so the real theft window ends
+# 24h before kickoff. A blindaje lasts 24h in a free league and 48h in a Premium one
+# (verified live 2026-12-31 in a free league: shieldedEndDate came back exactly 24h after
+# applying). Defaulting to the free 24h is the safe side: in a Premium league it just
+# shields a day later than strictly needed. Applying it once the gameweek is within 48h
+# (24h shield + 24h lockout) covers down to the lockout; earlier, it lapses first.
+SHIELD_DURATION_HOURS = 24   # free league; 48h in Premium leagues
 CLAUSE_LOCKOUT_HOURS = 24    # clauses can't be paid in the final 24h before the gameweek
-SHIELD_LEAD_HOURS = SHIELD_DURATION_HOURS + CLAUSE_LOCKOUT_HOURS  # 72: when to start shielding
+SHIELD_LEAD_HOURS = SHIELD_DURATION_HOURS + CLAUSE_LOCKOUT_HOURS  # 48: when to start shielding
 
 
 def _parse(iso):
@@ -75,8 +77,8 @@ def shield_candidate(team, rivals_max_money, now=None, min_value=MIN_VALUE,
     """
     if now is None:
         now = datetime.now(timezone.utc)
-    # Only shield once the gameweek is close enough that the 48h blindaje still covers the
-    # theft window (72h..24h before kickoff). Too early -> the shield would lapse before it
+    # Only shield once the gameweek is close enough that the 24h blindaje still covers the
+    # theft window (48h..24h before kickoff). Too early -> the shield would lapse before it
     # matters, so hold off. Unknown kickoff -> don't gate (protect regardless).
     if gameweek_kickoff:
         gk = _parse(gameweek_kickoff)

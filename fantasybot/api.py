@@ -209,9 +209,10 @@ class FantasyClient:
 
         NOTE: like sell_player, LaLiga keys this on the playerTeamId (your roster-slot id),
         NOT the playerMaster id — and the request FIELD is still named `playerId` while its
-        VALUE is the playerTeamId (field-name-vs-value mismatch). The exact acceptance —
-        whether this PUT succeeds without a real rewarded ad actually being watched — is
-        TO-BE-LIVE-CONFIRMED before deploy.
+        VALUE is the playerTeamId (field-name-vs-value mismatch). Live-verified
+        2026-12-31: the PUT succeeds without watching a real rewarded ad and the
+        shield lasts 24h in a free league, 48h in a Premium one
+        (shieldedEndDate = applied + duration).
         """
         return self.put(self._cmp(f"/league/{league_id}/shield/player?x-lang=es"),
                         {"playerId": player_team_id, "rewardedAdType": "Blindaje",
