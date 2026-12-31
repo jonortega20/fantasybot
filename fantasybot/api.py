@@ -142,6 +142,15 @@ class FantasyClient:
         """Fetches master list of all players in the competition with past season points and valuations."""
         return self.get(self._cmp("/players?x-lang=es"))
 
+    def market_value_history(self, player_id):
+        """Daily market-value series for a player (playerMaster id).
+
+        Returns ``[{lfpId, marketValue, date, bids}, ...]`` from the start of
+        the season, so price trends (5/10-day change, distance from peak) can
+        be computed instead of eyeballing the app chart.
+        """
+        return self.get(self._cmp(f"/player/{player_id}/market-value?x-lang=es"))
+
     # --- writes: market ---
     def make_bid(self, league_id, market_id, money):
         return self.post(self._cmp(
