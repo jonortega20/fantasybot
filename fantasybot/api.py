@@ -142,6 +142,14 @@ class FantasyClient:
         """Fetches master list of all players in the competition with past season points and valuations."""
         return self.get(self._cmp("/players?x-lang=es"))
 
+
+    def player_in_league(self, league_id, player_id):
+        """One player's detailed sheet inside a league (playerMaster id):
+        per-match stats (minutes, goals, assists, ...), ownership and
+        clause state. The detail behind form analysis."""
+        return self.get(self._cmp(
+            f"/player/{player_id}/league/{league_id}?x-lang=es"))
+
     # --- writes: market ---
     def make_bid(self, league_id, market_id, money):
         return self.post(self._cmp(
