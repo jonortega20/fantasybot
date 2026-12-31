@@ -142,6 +142,13 @@ class FantasyClient:
         """Fetches master list of all players in the competition with past season points and valuations."""
         return self.get(self._cmp("/players?x-lang=es"))
 
+
+    def calendar(self, week_number):
+        """Fixtures for a gameweek: [{id, matchDate, localId, visitorId,
+        localScore, visitorScore, ...}]. Team ids are the master team ids
+        used across player payloads."""
+        return self.get(self._cmp(f"/calendar?weekNumber={week_number}&x-lang=es"))
+
     # --- writes: market ---
     def make_bid(self, league_id, market_id, money):
         return self.post(self._cmp(
