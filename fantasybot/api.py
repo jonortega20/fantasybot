@@ -142,6 +142,14 @@ class FantasyClient:
         """Fetches master list of all players in the competition with past season points and valuations."""
         return self.get(self._cmp("/players?x-lang=es"))
 
+
+    def current_week(self):
+        """Current gameweek window: {weekNumber, previousWeek, nextWeek,
+        openingWeekDate, closingWeekDate, isLive}. The opening date is the
+        first kickoff, so clause lockouts (24h before) and lineup deadlines
+        can be derived without scraping fixture sites."""
+        return self.get(self._cmp("/week/current?x-lang=es"))
+
     # --- writes: market ---
     def make_bid(self, league_id, market_id, money):
         return self.post(self._cmp(
