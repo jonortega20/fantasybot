@@ -142,6 +142,13 @@ class FantasyClient:
         """Fetches master list of all players in the competition with past season points and valuations."""
         return self.get(self._cmp("/players?x-lang=es"))
 
+
+    def market_history(self, league_id):
+        """Past market operations in the league (player, price, parties),
+        most recent first. Complements league_activity with the market's
+        own view of completed deals."""
+        return self.get(self._cmp(f"/league/{league_id}/market/history?x-lang=es"))
+
     # --- writes: market ---
     def make_bid(self, league_id, market_id, money):
         return self.post(self._cmp(
