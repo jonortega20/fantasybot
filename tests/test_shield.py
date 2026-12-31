@@ -114,18 +114,18 @@ class ShieldCandidate(unittest.TestCase):
         self.assertEqual(self._pick(players)["player_id"], "dud")
 
     def test_too_early_before_gameweek_holds_off(self):
-        # kickoff 4 days away (>72h): a 48h shield now would lapse before the gameweek's
-        # clause window (72h..24h before) -> hold off.
+        # kickoff 4 days away (>48h): a 24h shield now would lapse before the gameweek's
+        # clause window (48h..24h before) -> hold off.
         players = [_player("good", 28_000_000, 22_000_000, unlock=_iso(-1))]
         c = shield.shield_candidate({"players": players}, REACH, now=NOW,
                                     gameweek_kickoff=_iso(4))
         self.assertIsNone(c)
 
-    def test_within_72h_of_gameweek_shields(self):
-        # kickoff 2.5 days away (<72h) -> shield now so it covers the clause window.
+    def test_within_48h_of_gameweek_shields(self):
+        # kickoff 1.5 days away (<48h) -> shield now so it covers the clause window.
         players = [_player("good", 28_000_000, 22_000_000, unlock=_iso(-1))]
         c = shield.shield_candidate({"players": players}, REACH, now=NOW,
-                                    gameweek_kickoff=_iso(2.5))
+                                    gameweek_kickoff=_iso(1.5))
         self.assertEqual(c["player_id"], "good")
 
     def test_unknown_kickoff_does_not_gate(self):
