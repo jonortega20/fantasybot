@@ -170,6 +170,26 @@ class FantasyClient:
         return self.post(self._cmp(f"/league/{league_id}/market/sell?x-lang=es"),
                          {"playerId": player_id, "salePrice": sale_price})
 
+    def player_offers(self, league_id, player_team_id):
+        """Offers received for one of your listed players.
+
+        The market listing only exposes ``numberOfOffers``; the amount, id and
+        expiry of each offer live here, keyed by your ``playerTeamId`` (roster
+        slot). Note the camelCase ``playerTeam`` segment — unlike check-shield,
+        which uses ``player-team``. Empty list when there are no offers.
+        Feed the ``id`` and ``money`` to accept_offer/decline_offer together
+        with the listing id. Live-verified 2026-12-31 against a real LALIGA
+        offer; response shape (ids anonymised):
+
+            [{"id": "123456789", "money": 3614905, "status": "pending",
+              "createdAt": "2026-12-31T22:41:06+01:00",
+              "updatedAt": "2026-12-31T22:41:06+01:00",
+              "isFromMarket": true,
+              "expirationDate": "2027-01-01T22:41:00+01:00"}]
+        """
+        return self.get(self._cmp(
+            f"/league/{league_id}/playerTeam/{player_team_id}/offer?x-lang=es"))
+
     def accept_offer(self, league_id, market_id, offer_id, money):
         return self.post(self._cmp(
             f"/league/{league_id}/market/{market_id}/offer/{offer_id}/accept?x-lang=es"),
